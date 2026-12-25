@@ -1,0 +1,449 @@
+```html
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Smart Khet Measure</title>
+
+<link rel="stylesheet"
+href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+<style>
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: Arial, sans-serif;
+    background: #eaf5e9;
+}
+
+header {
+    background: #126b35;
+    color: white;
+    text-align: center;
+    padding: 25px 10px;
+}
+
+header h1 {
+    font-size: 25px;
+}
+
+header p {
+    margin-top: 8px;
+}
+
+.container {
+    max-width: 600px;
+    margin: auto;
+    padding: 15px;
+}
+
+.card {
+    background: white;
+    padding: 20px;
+    margin-bottom: 18px;
+    border-radius: 12px;
+    box-shadow: 0 3px 10px #0002;
+}
+
+h2 {
+    color: #126b35;
+    margin-bottom: 15px;
+}
+
+button {
+    width: 100%;
+    padding: 15px;
+    margin: 7px 0;
+    border: none;
+    border-radius: 8px;
+    background: #198754;
+    color: white;
+    font-size: 17px;
+    cursor: pointer;
+}
+
+#stop {
+    background: #dc3545;
+}
+
+#map {
+    height: 320px;
+    border-radius: 10px;
+}
+
+.result {
+    background: #eaf5e9;
+    padding: 15px;
+    margin: 10px 0;
+    text-align: center;
+    border-radius: 8px;
+}
+
+.result h3 {
+    color: #126b35;
+    font-size: 25px;
+}
+
+.result p {
+    margin-top: 5px;
+}
+
+input {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #aaa;
+    border-radius: 7px;
+    margin: 10px 0;
+    font-size: 16px;
+}
+
+.status {
+    margin-top: 12px;
+    text-align: center;
+    color: #126b35;
+    font-weight: bold;
+}
+
+</style>
+</head>
+
+<body>
+
+<header>
+    <h1>🌾 Smart Khet Measure</h1>
+    <p>मोबाइल से अपने खेत की जमीन नापें</p>
+</header>
+
+<div class="container">
+
+    <div class="card">
+        <h2>📍 खेत की माप शुरू करें</h2>
+
+        <button onclick="startMeasurement()">
+            ▶ Start Measurement
+        </button>
+
+        <button id="stop" onclick="stopMeasurement()">
+            ⏹ Stop Measurement
+        </button>
+
+        <p class="status" id="status">
+            GPS चालू करें और माप शुरू करें।
+        </p>
+    </div>
+
+    <div class="card">
+        <h2>🗺️ खेत का नक्शा</h2>
+        <div id="map"></div>
+    </div>
+
+    <div class="card">
+        <h2>📏 जमीन का परिणाम</h2>
+
+        <div class="result">
+            <h3 id="area">0</h3>
+            <p>वर्ग मीटर</p>
+        </div>
+
+        <div class="result">
+            <h3 id="sqft">0</h3>
+            <p>वर्ग फीट</p>
+        </div>
+
+        <div class="result">
+            <h3 id="katha">0</h3>
+            <p>कट्ठा</p>
+        </div>
+
+        <div class="result">
+            <h3 id="bigha">0</h3>
+            <p>बीघा</p>
+        </div>
+
+        <div class="result">
+            <h3 id="acre">0</h3>
+            <p>एकड़</p>
+        </div>
+
+        <div class="result">
+            <h3 id="hectare">0</h3>
+            <p>हेक्टेयर</p>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>⚙️ जमीन की सेटिंग</h2>
+
+        <label>एक कट्ठा कितने वर्ग फीट?</label>
+
+        <input type="number"
+        id="kathaSize"
+        value="1361.25">
+
+        <button onclick="updateResults()">
+            Calculate Again
+        </button>
+    </div>
+
+    <div class="card">
+        <h2>🔄 नई माप</h2>
+
+        <button onclick="resetMeasurement()">
+            Reset Measurement
+        </button>
+    </div>
+
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+
+// MAP
+let map = L.map('map').setView([25.2586, 84.0586], 16);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap'
+}).addTo(map);
+
+// VARIABLES
+let points = [];
+let markers = [];
+let polygon = null;
+let watchID = null;
+let totalArea = 0;
+
+// START MEASUREMENT
+function startMeasurement() {
+
+    if (!navigator.geolocation) {
+        alert("आपका मोबाइल GPS सपोर्ट नहीं करता!");
+        return;
+    }
+
+    if (watchID !== null) {
+        return;
+    }
+
+    if (points.length > 0) {
+        alert("नई माप के लिए पहले Reset दबाएं।");
+        return;
+    }
+
+    document.getElementById("status").innerText =
+        "GPS Location खोजी जा रही है...";
+
+    watchID = navigator.geolocation.watchPosition(
+
+        function(position) {
+
+            let lat = position.coords.latitude;
+            let lon = position.coords.longitude;
+
+            let accuracy = position.coords.accuracy;
+
+            if (accuracy > 25) {
+                document.getElementById("status").innerText =
+                    "GPS Accuracy कमजोर है: " +
+                    accuracy.toFixed(1) + " मीटर";
+                return;
+            }
+
+            if (points.length > 0) {
+
+                let last = points[points.length - 1];
+
+                let distance = map.distance(
+                    [last[0], last[1]],
+                    [lat, lon]
+                );
+
+                if (distance < 3) return;
+            }
+
+            points.push([lat, lon]);
+
+            let marker = L.circleMarker(
+                [lat, lon],
+                {
+                    radius: 5,
+                    color: "green",
+                    fillOpacity: 1
+                }
+            ).addTo(map);
+
+            markers.push(marker);
+
+            if (polygon) {
+                map.removeLayer(polygon);
+            }
+
+            if (points.length >= 3) {
+
+                polygon = L.polygon(points, {
+                    color: "green",
+                    fillColor: "#32a852",
+                    fillOpacity: 0.3
+                }).addTo(map);
+
+                calculateArea();
+            }
+
+            map.setView([lat, lon], 19);
+
+            document.getElementById("status").innerText =
+                "माप जारी है | GPS Points: " +
+                points.length;
+        },
+
+        function(error) {
+
+            document.getElementById("status").innerText =
+                "GPS Error: " + error.message;
+
+            alert("Location Permission Allow करें।");
+        },
+
+        {
+            enableHighAccuracy: true,
+            maximumAge: 0,
+            timeout: 20000
+        }
+    );
+}
+
+// STOP
+function stopMeasurement() {
+
+    if (watchID !== null) {
+        navigator.geolocation.clearWatch(watchID);
+        watchID = null;
+    }
+
+    if (points.length < 3) {
+        alert("कम से कम 3 GPS Points जरूरी हैं।");
+        return;
+    }
+
+    document.getElementById("status").innerText =
+        "माप पूरी हो गई!";
+
+    calculateArea();
+}
+
+// AREA CALCULATION
+function calculateArea() {
+
+    if (points.length < 3) return;
+
+    let earthRadius = 6378137;
+    let area = 0;
+
+    for (let i = 0; i < points.length; i++) {
+
+        let j = (i + 1) % points.length;
+
+        let lat1 = points[i][0] * Math.PI / 180;
+        let lat2 = points[j][0] * Math.PI / 180;
+
+        let lon1 = points[i][1] * Math.PI / 180;
+        let lon2 = points[j][1] * Math.PI / 180;
+
+        area += (lon2 - lon1) *
+        (2 + Math.sin(lat1) + Math.sin(lat2));
+    }
+
+    totalArea = Math.abs(
+        area * earthRadius * earthRadius / 2
+    );
+
+    showResults();
+}
+
+// SHOW RESULTS
+function showResults() {
+
+    let sqft = totalArea * 10.7639;
+
+    let kathaSize = Number(
+        document.getElementById("kathaSize").value
+    );
+
+    if (!kathaSize || kathaSize <= 0) return;
+
+    let katha = sqft / kathaSize;
+    let bigha = katha / 20;
+    let acre = sqft / 43560;
+    let hectare = totalArea / 10000;
+
+    document.getElementById("area").innerText =
+        totalArea.toFixed(2);
+
+    document.getElementById("sqft").innerText =
+        sqft.toFixed(2);
+
+    document.getElementById("katha").innerText =
+        katha.toFixed(2);
+
+    document.getElementById("bigha").innerText =
+        bigha.toFixed(3);
+
+    document.getElementById("acre").innerText =
+        acre.toFixed(3);
+
+    document.getElementById("hectare").innerText =
+        hectare.toFixed(4);
+}
+
+// RECALCULATE
+function updateResults() {
+
+    if (totalArea > 0) {
+        showResults();
+    }
+}
+
+// RESET
+function resetMeasurement() {
+
+    if (watchID !== null) {
+        navigator.geolocation.clearWatch(watchID);
+        watchID = null;
+    }
+
+    points = [];
+    totalArea = 0;
+
+    markers.forEach(marker => {
+        map.removeLayer(marker);
+    });
+
+    markers = [];
+
+    if (polygon) {
+        map.removeLayer(polygon);
+        polygon = null;
+    }
+
+    ["area", "sqft", "katha", "bigha", "acre", "hectare"]
+    .forEach(id => {
+        document.getElementById(id).innerText = "0";
+    });
+
+    document.getElementById("status").innerText =
+        "नई माप शुरू करने के लिए तैयार!";
+
+}
+
+</script>
+
+</body>
+</html>
+```
